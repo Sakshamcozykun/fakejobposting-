@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 # ── App ───────────────────────────────────────────────────────────────────────
 app = Flask(__name__, static_folder='static', template_folder='templates')
-CORS(app)
+CORS(app, origins=["fakejobposting-two.vercel.app"])
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), 'models')
 
