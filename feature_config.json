@@ -1,0 +1,26 @@
+{
+  "text_cols": [
+    "title",
+    "company_profile",
+    "description",
+    "requirements",
+    "benefits"
+  ],
+  "eng_cols": [
+    "desc_len",
+    "req_len",
+    "profile_len",
+    "has_salary",
+    "urgency_count",
+    "money_count",
+    "suspicious_flag",
+    "exclamation_ct",
+    "all_caps_ratio",
+    "num_count",
+    "url_count",
+    "telecommuting",
+    "has_company_logo",
+    "has_questions"
+  ],
+  "tfidf_features": 300
+}

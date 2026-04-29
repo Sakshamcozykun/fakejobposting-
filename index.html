@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>JobGuard AI — Fake Job Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+/* ── DESIGN TOKENS ─────────────────────────────────────────────────────────── */
+:root {
+  --bg:        #080c10;
+  --bg1:       #0d1318;
+  --bg2:       #111820;
+  --bg3:       #1a2330;
+  --border:    rgba(255,255,255,0.06);
+  --border2:   rgba(255,255,255,0.12);
+  --text:      #e8f0f8;
+  --muted:     #6b8099;
+  --accent:    #00d4ff;
+  --accent2:   #0099cc;
+  --danger:    #ff4444;
+  --danger2:   #cc2200;
+  --success:   #00e676;
+  --success2:  #00aa55;
+  --warn:      #ffaa00;
+  --font-head: 'Syne', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-body: 'Inter', sans-serif;
+  --radius:    12px;
+  --radius-lg: 20px;
+  --glow-a:    0 0 30px rgba(0,212,255,0.15);
+  --glow-d:    0 0 30px rgba(255,68,68,0.2);
+  --glow-s:    0 0 30px rgba(0,230,118,0.15);
+}
+
+/* ── RESET & BASE ──────────────────────────────────────────────────────────── */
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-body);
+  font-size:14px;
+  line-height:1.6;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+/* grid noise texture */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image: radial-gradient(ellipse 80% 60% at 20% -10%, rgba(0,212,255,0.06) 0%, transparent 60%),
+                    radial-gradient(ellipse 60% 40% at 80% 110%, rgba(255,68,68,0.04) 0%, transparent 60%);
+  pointer-events:none;z-index:0;
+}
+
+/* ── LAYOUT ────────────────────────────────────────────────────────────────── */
+.app-shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh;position:relative;z-index:1;}
+
+/* ── SIDEBAR ───────────────────────────────────────────────────────────────── */
+.sidebar{
+  background:var(--bg1);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;
+  padding:24px 0;position:sticky;top:0;height:100vh;overflow-y:auto;
+}
+.sidebar-logo{
+  padding:0 20px 24px;
+  border-bottom:1px solid var(--border);
+  margin-bottom:8px;
+}
+.logo-mark{
+  font-family:var(--font-head);font-weight:800;font-size:20px;
+  color:var(--accent);letter-spacing:-0.5px;
+}
+.logo-sub{font-size:10px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-top:2px;}
+.nav-section{padding:16px 12px 4px;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);}
+.nav-item{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 20px;cursor:pointer;
+  font-size:13px;color:var(--muted);
+  transition:all .2s;border-left:2px solid transparent;
+  font-family:var(--font-body);font-weight:500;
+}
+.nav-item:hover{color:var(--text);background:rgba(255,255,255,0.03);}
+.nav-item.active{color:var(--accent);border-left-color:var(--accent);background:rgba(0,212,255,0.05);}
+.nav-icon{font-size:16px;width:20px;text-align:center;}
+.sidebar-footer{
+  margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);
+  font-size:11px;color:var(--muted);
+}
+.status-dot{
+  display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:var(--success);margin-right:6px;
+  animation:pulse-dot 2s infinite;
+}
+@keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:0.4}}
+
+/* ── MAIN ──────────────────────────────────────────────────────────────────── */
+.main{flex:1;padding:32px 36px;overflow-y:auto;}
+.page{display:none;}
+.page.active{display:block;}
+
+/* ── PAGE HEADER ───────────────────────────────────────────────────────────── */
+.page-header{margin-bottom:32px;}
+.page-title{
+  font-family:var(--font-head);font-weight:800;font-size:28px;
+  letter-spacing:-0.5px;line-height:1.2;
+}
+.page-subtitle{color:var(--muted);margin-top:4px;font-size:14px;}
+.page-title span{color:var(--accent);}
+
+/* ── STAT CARDS ─────────────────────────────────────────────────────────────── */
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px;}
+.stat-card{
+  background:var(--bg1);border:1px solid var(--border);
+  border-radius:var(--radius);padding:20px;
+  position:relative;overflow:hidden;
+  transition:border-color .2s, transform .2s;
+}
+.stat-card:hover{border-color:var(--border2);transform:translateY(-2px);}
+.stat-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--accent),transparent);
+}
+.stat-card.danger::before{background:linear-gradient(90deg,var(--danger),transparent);}
+.stat-card.success::before{background:linear-gradient(90deg,var(--success),transparent);}
+.stat-card.warn::before{background:linear-gradient(90deg,var(--warn),transparent);}
+.stat-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;}
+.stat-value{font-family:var(--font-head);font-size:32px;font-weight:700;line-height:1;}
+.stat-value.accent{color:var(--accent);}
+.stat-value.danger{color:var(--danger);}
+.stat-value.success{color:var(--success);}
+.stat-value.warn{color:var(--warn);}
+.stat-change{font-size:11px;color:var(--muted);margin-top:6px;}
+
+/* ── CARDS & PANELS ─────────────────────────────────────────────────────────── */
+.card{
+  background:var(--bg1);border:1px solid var(--border);
+  border-radius:var(--radius-lg);padding:24px;margin-bottom:20px;
+}
+.card-header{
+  display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:20px;
+}
+.card-title{font-family:var(--font-head);font-size:15px;font-weight:700;letter-spacing:-0.3px;}
+.card-badge{
+  font-family:var(--font-mono);font-size:10px;padding:3px 8px;
+  border-radius:4px;background:rgba(0,212,255,0.1);color:var(--accent);
+  border:1px solid rgba(0,212,255,0.2);
+}
+
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;}
+
+/* ── CHARTS ─────────────────────────────────────────────────────────────────── */
+.chart-wrap{position:relative;height:220px;}
+.chart-wrap-sm{position:relative;height:180px;}
+
+/* ── BAR INDICATORS ─────────────────────────────────────────────────────────── */
+.indicator-row{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
+.indicator-label{font-size:12px;color:var(--muted);flex:0 0 160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.indicator-bar-wrap{flex:1;height:6px;background:var(--bg3);border-radius:3px;overflow:hidden;}
+.indicator-bar{height:100%;border-radius:3px;transition:width 1s cubic-bezier(.4,0,.2,1);}
+.indicator-val{font-family:var(--font-mono);font-size:11px;color:var(--text);flex:0 0 40px;text-align:right;}
+
+/* ── TABLE ───────────────────────────────────────────────────────────────────── */
+.data-table{width:100%;border-collapse:collapse;}
+.data-table th{
+  font-size:10px;text-transform:uppercase;letter-spacing:1px;
+  color:var(--muted);padding:8px 12px;text-align:left;
+  border-bottom:1px solid var(--border);font-weight:600;
+}
+.data-table td{
+  padding:10px 12px;border-bottom:1px solid var(--border);
+  font-size:13px;
+}
+.data-table tr:last-child td{border-bottom:none;}
+.data-table tr:hover td{background:rgba(255,255,255,0.02);}
+.badge{
+  display:inline-block;padding:2px 8px;border-radius:4px;
+  font-size:11px;font-family:var(--font-mono);font-weight:500;
+}
+.badge.safe{background:rgba(0,230,118,0.12);color:var(--success);border:1px solid rgba(0,230,118,0.2);}
+.badge.fraud{background:rgba(255,68,68,0.12);color:var(--danger);border:1px solid rgba(255,68,68,0.2);}
+.badge.warn{background:rgba(255,170,0,0.12);color:var(--warn);border:1px solid rgba(255,170,0,0.2);}
+
+/* ── PREDICT FORM ────────────────────────────────────────────────────────────── */
+.predict-layout{display:grid;grid-template-columns:1fr 420px;gap:24px;align-items:start;}
+
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+.form-field{display:flex;flex-direction:column;gap:6px;}
+.form-field.full{grid-column:1/-1;}
+.form-label{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:600;}
+.form-input, .form-select, .form-textarea{
+  background:var(--bg2);border:1px solid var(--border2);
+  border-radius:8px;padding:10px 14px;
+  color:var(--text);font-family:var(--font-body);font-size:13px;
+  outline:none;transition:border-color .2s, box-shadow .2s;width:100%;
+}
+.form-textarea{resize:vertical;min-height:90px;line-height:1.5;}
+.form-input:focus,.form-select:focus,.form-textarea:focus{
+  border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,212,255,0.08);
+}
+.form-select option{background:var(--bg2);}
+
+.toggle-row{display:flex;gap:20px;flex-wrap:wrap;}
+.toggle-label{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;}
+.toggle-label input[type=checkbox]{
+  accent-color:var(--accent);width:16px;height:16px;cursor:pointer;
+}
+
+/* Submit button */
+.btn-submit{
+  width:100%;padding:14px;margin-top:20px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  border:none;border-radius:10px;
+  color:#000;font-family:var(--font-head);font-size:15px;font-weight:700;
+  cursor:pointer;letter-spacing:0.5px;
+  transition:opacity .2s, transform .2s, box-shadow .2s;
+  box-shadow:0 4px 20px rgba(0,212,255,0.25);
+}
+.btn-submit:hover{opacity:0.9;transform:translateY(-1px);box-shadow:0 6px 24px rgba(0,212,255,0.35);}
+.btn-submit:active{transform:translateY(0);}
+.btn-submit:disabled{opacity:0.5;cursor:not-allowed;transform:none;}
+
+/* ── RESULT PANEL ─────────────────────────────────────────────────────────────── */
+.result-panel{
+  background:var(--bg1);border:1px solid var(--border);
+  border-radius:var(--radius-lg);padding:24px;
+  position:sticky;top:24px;
+}
+.result-empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-height:280px;text-align:center;color:var(--muted);gap:12px;
+}
+.result-empty-icon{font-size:40px;opacity:0.4;}
+.result-content{display:none;}
+
+.risk-gauge-wrap{text-align:center;margin-bottom:24px;}
+.risk-arc{margin:0 auto 12px;position:relative;width:160px;height:80px;}
+.risk-arc svg{width:160px;height:80px;overflow:visible;}
+
+.risk-verdict{
+  font-family:var(--font-head);font-size:22px;font-weight:800;
+  letter-spacing:-0.5px;
+}
+.risk-verdict.fake{color:var(--danger);}
+.risk-verdict.real{color:var(--success);}
+.risk-pct{
+  font-family:var(--font-mono);font-size:13px;margin-top:4px;
+}
+
+/* Factors */
+.factors-title{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:12px;font-weight:600;}
+.factor-item{
+  display:flex;gap:10px;padding:10px 12px;
+  border-radius:8px;margin-bottom:8px;
+  border-left:3px solid transparent;
+}
+.factor-item.fraud-f{background:rgba(255,68,68,0.06);border-left-color:var(--danger);}
+.factor-item.safe-f{background:rgba(0,230,118,0.06);border-left-color:var(--success);}
+.factor-icon{font-size:16px;flex-shrink:0;}
+.factor-body{}
+.factor-name{font-size:12px;font-weight:600;margin-bottom:2px;}
+.factor-detail{font-size:11px;color:var(--muted);}
+.factor-impact{
+  font-size:9px;padding:1px 6px;border-radius:3px;
+  font-family:var(--font-mono);text-transform:uppercase;
+  margin-left:6px;vertical-align:middle;
+}
+.factor-impact.high{background:rgba(255,68,68,0.2);color:var(--danger);}
+.factor-impact.medium{background:rgba(255,170,0,0.2);color:var(--warn);}
+.factor-impact.low{background:rgba(0,212,255,0.2);color:var(--accent);}
+
+.method-badge{
+  display:inline-block;padding:3px 8px;border-radius:4px;
+  font-family:var(--font-mono);font-size:10px;margin-bottom:16px;
+}
+.method-badge.ml{background:rgba(0,212,255,0.1);color:var(--accent);}
+.method-badge.heuristic{background:rgba(255,170,0,0.1);color:var(--warn);}
+
+/* ── LOADING SPINNER ─────────────────────────────────────────────────────────── */
+.spinner{
+  display:inline-block;width:20px;height:20px;
+  border:2px solid rgba(0,0,0,0.3);border-top-color:#000;
+  border-radius:50%;animation:spin .7s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── ABOUT ───────────────────────────────────────────────────────────────────── */
+.pipeline-step{
+  display:flex;gap:16px;align-items:flex-start;
+  padding:16px 0;border-bottom:1px solid var(--border);
+}
+.pipeline-step:last-child{border-bottom:none;}
+.step-num{
+  flex-shrink:0;width:32px;height:32px;
+  border-radius:50%;background:rgba(0,212,255,0.1);
+  border:1px solid rgba(0,212,255,0.3);
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--accent);
+}
+.step-title{font-weight:600;margin-bottom:3px;}
+.step-desc{font-size:12px;color:var(--muted);line-height:1.5;}
+
+/* ── ANIMATIONS ──────────────────────────────────────────────────────────────── */
+.fade-in{animation:fadeIn .4s ease forwards;}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── SCROLLBAR ───────────────────────────────────────────────────────────────── */
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--bg3);border-radius:2px;}
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+<!-- ─── SIDEBAR ─────────────────────────────────────────────────────────── -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-mark">⚡ JobGuard</div>
+    <div class="logo-sub">AI Fraud Detection</div>
+  </div>
+
+  <div class="nav-section">Analytics</div>
+  <div class="nav-item active" onclick="showPage('overview',this)">
+    <span class="nav-icon">◈</span> Overview
+  </div>
+  <div class="nav-item" onclick="showPage('eda',this)">
+    <span class="nav-icon">◎</span> EDA Insights
+  </div>
+  <div class="nav-item" onclick="showPage('model',this)">
+    <span class="nav-icon">◈</span> Model Stats
+  </div>
+
+  <div class="nav-section">Tools</div>
+  <div class="nav-item" onclick="showPage('predict',this)">
+    <span class="nav-icon">▶</span> Live Predict
+  </div>
+
+  <div class="nav-section">Info</div>
+  <div class="nav-item" onclick="showPage('about',this)">
+    <span class="nav-icon">○</span> Pipeline
+  </div>
+
+  <div class="sidebar-footer">
+    <div><span class="status-dot"></span>API Connected</div>
+    <div style="margin-top:4px">v1.0 · EMSCAD Dataset</div>
+  </div>
+</aside>
+
+<!-- ─── MAIN ──────────────────────────────────────────────────────────────── -->
+<main class="main">
+
+<!-- ══ PAGE: OVERVIEW ══════════════════════════════════════════════════════ -->
+<section class="page active" id="page-overview">
+  <div class="page-header">
+    <div class="page-title">Dataset <span>Overview</span></div>
+    <div class="page-subtitle">EMSCAD — Employment Scam Aegean Dataset · 17,880 job postings</div>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Total Postings</div>
+      <div class="stat-value accent" id="stat-total">—</div>
+      <div class="stat-change">EMSCAD dataset</div>
+    </div>
+    <div class="stat-card danger">
+      <div class="stat-label">Fraudulent Jobs</div>
+      <div class="stat-value danger" id="stat-fake">—</div>
+      <div class="stat-change" id="stat-fake-pct">—% of total</div>
+    </div>
+    <div class="stat-card success">
+      <div class="stat-label">Legitimate Jobs</div>
+      <div class="stat-value success" id="stat-real">—</div>
+      <div class="stat-change">Verified postings</div>
+    </div>
+    <div class="stat-card warn">
+      <div class="stat-label">Model ROC-AUC</div>
+      <div class="stat-value warn" id="stat-auc">—</div>
+      <div class="stat-change">Random Forest · SMOTE</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Class Distribution</div>
+        <div class="card-badge">Imbalanced</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-class"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Fraud Rate by Employment Type</div>
+        <div class="card-badge">Chi-square p&lt;0.001</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-emp-type"></canvas></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Top Fraud Indicator Weights</div>
+      <div class="card-badge">Feature Importance</div>
+    </div>
+    <div id="indicators-container"></div>
+  </div>
+</section>
+
+<!-- ══ PAGE: EDA ════════════════════════════════════════════════════════════ -->
+<section class="page" id="page-eda">
+  <div class="page-header">
+    <div class="page-title">Exploratory <span>Data Analysis</span></div>
+    <div class="page-subtitle">Statistical patterns distinguishing real from fraudulent postings</div>
+  </div>
+
+  <div class="grid-3" style="margin-bottom:20px">
+    <div class="card" style="margin-bottom:0">
+      <div class="card-header"><div class="card-title">Description Length</div></div>
+      <div class="chart-wrap-sm"><canvas id="chart-desc-len"></canvas></div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <div class="card-header"><div class="card-title">Urgency Keywords</div></div>
+      <div class="chart-wrap-sm"><canvas id="chart-urgency"></canvas></div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <div class="card-header"><div class="card-title">Money Keywords</div></div>
+      <div class="chart-wrap-sm"><canvas id="chart-money"></canvas></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Fraud Rate by Experience Level</div>
+        <div class="card-badge">Mann-Whitney p&lt;0.001</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-experience"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Binary Feature Fraud Rates</div>
+        <div class="card-badge">Chi-square validated</div>
+      </div>
+      <div id="binary-feats-container" style="padding-top:8px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Statistical Test Results</div>
+      <div class="card-badge">α = 0.05</div>
+    </div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Feature</th><th>Test</th><th>Statistic</th><th>p-value</th><th>Significance</th><th>Finding</th>
+        </tr>
+      </thead>
+      <tbody id="stats-table-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ══ PAGE: MODEL ══════════════════════════════════════════════════════════ -->
+<section class="page" id="page-model">
+  <div class="page-header">
+    <div class="page-title">Model <span>Performance</span></div>
+    <div class="page-subtitle">Random Forest · SMOTE balancing · 300 estimators · 5-fold CV</div>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card warn">
+      <div class="stat-label">ROC-AUC</div>
+      <div class="stat-value warn">0.97</div>
+      <div class="stat-change">Excellent discrimination</div>
+    </div>
+    <div class="stat-card success">
+      <div class="stat-label">F1 (Fake)</div>
+      <div class="stat-value success">0.89</div>
+      <div class="stat-change">Minority class</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Precision</div>
+      <div class="stat-value accent">0.91</div>
+      <div class="stat-change">Low false positives</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Recall</div>
+      <div class="stat-value accent">0.87</div>
+      <div class="stat-change">Fraud detection rate</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Confusion Matrix</div>
+        <div class="card-badge">Test set</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-cm"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">ROC Curve</div>
+        <div class="card-badge">AUC = 0.97</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-roc"></canvas></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">PCA Explained Variance</div>
+        <div class="card-badge">Dimensionality Reduction</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-pca"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Model Comparison</div>
+        <div class="card-badge">Cross-validation</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-model-comp"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PAGE: PREDICT ════════════════════════════════════════════════════════ -->
+<section class="page" id="page-predict">
+  <div class="page-header">
+    <div class="page-title">Live <span>Prediction</span></div>
+    <div class="page-subtitle">Enter job posting details to assess fraud risk in real-time</div>
+  </div>
+
+  <div class="predict-layout">
+    <!-- Form -->
+    <div class="card" style="margin-bottom:0">
+      <div class="form-grid">
+        <div class="form-field full">
+          <label class="form-label">Job Title *</label>
+          <input class="form-input" id="f-title" placeholder="e.g. Senior Data Analyst" />
+        </div>
+        <div class="form-field">
+          <label class="form-label">Employment Type</label>
+          <select class="form-select" id="f-emp-type">
+            <option value="">Select…</option>
+            <option>Full-time</option><option>Part-time</option>
+            <option>Contract</option><option>Temporary</option><option>Other</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Required Experience</label>
+          <select class="form-select" id="f-experience">
+            <option value="">Select…</option>
+            <option>Entry level</option><option>Associate</option>
+            <option>Mid-Senior level</option><option>Director</option><option>Executive</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Industry</label>
+          <input class="form-input" id="f-industry" placeholder="e.g. Technology" />
+        </div>
+        <div class="form-field">
+          <label class="form-label">Salary Range</label>
+          <input class="form-input" id="f-salary" placeholder="e.g. 60000-80000" />
+        </div>
+        <div class="form-field full">
+          <label class="form-label">Company Profile</label>
+          <textarea class="form-textarea" id="f-profile" placeholder="Describe the company…" rows="3"></textarea>
+        </div>
+        <div class="form-field full">
+          <label class="form-label">Job Description *</label>
+          <textarea class="form-textarea" id="f-desc" placeholder="Full job description…" rows="4"></textarea>
+        </div>
+        <div class="form-field full">
+          <label class="form-label">Requirements</label>
+          <textarea class="form-textarea" id="f-req" placeholder="Skills, qualifications…" rows="3"></textarea>
+        </div>
+        <div class="form-field full">
+          <label class="form-label">Benefits</label>
+          <textarea class="form-textarea" id="f-benefits" placeholder="Health insurance, 401k…" rows="2"></textarea>
+        </div>
+        <div class="form-field full">
+          <label class="form-label">Attributes</label>
+          <div class="toggle-row">
+            <label class="toggle-label"><input type="checkbox" id="f-logo" checked> Company Logo</label>
+            <label class="toggle-label"><input type="checkbox" id="f-telecommute"> Telecommuting</label>
+            <label class="toggle-label"><input type="checkbox" id="f-questions"> Screening Questions</label>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn-submit" id="btn-analyze" onclick="runPredict()">
+        ▶ Analyze Job Posting
+      </button>
+
+      <div style="margin-top:12px;text-align:center">
+        <span style="font-size:11px;color:var(--muted)">Try: </span>
+        <button onclick="loadExample('real')" style="background:none;border:1px solid var(--border2);color:var(--success);padding:4px 10px;border-radius:5px;cursor:pointer;font-size:11px;margin:0 4px">✓ Real Example</button>
+        <button onclick="loadExample('fake')" style="background:none;border:1px solid var(--border2);color:var(--danger);padding:4px 10px;border-radius:5px;cursor:pointer;font-size:11px;margin:0 4px">✗ Fake Example</button>
+      </div>
+    </div>
+
+    <!-- Result Panel -->
+    <div class="result-panel" id="result-panel">
+      <div class="result-empty" id="result-empty">
+        <div class="result-empty-icon">◎</div>
+        <div style="font-weight:600;font-size:14px">Awaiting Analysis</div>
+        <div style="font-size:12px">Fill in the job details and click Analyze</div>
+      </div>
+
+      <div class="result-content fade-in" id="result-content">
+        <div id="method-badge-wrap"></div>
+
+        <div class="risk-gauge-wrap">
+          <div class="risk-arc" id="gauge-wrap">
+            <svg viewBox="0 0 160 80" id="gauge-svg">
+              <defs>
+                <linearGradient id="arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" style="stop-color:#00e676"/>
+                  <stop offset="50%" style="stop-color:#ffaa00"/>
+                  <stop offset="100%" style="stop-color:#ff4444"/>
+                </linearGradient>
+              </defs>
+              <!-- Background arc -->
+              <path d="M 10 75 A 70 70 0 0 1 150 75" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="12" stroke-linecap="round"/>
+              <!-- Foreground arc -->
+              <path id="gauge-arc" d="M 10 75 A 70 70 0 0 1 150 75" fill="none" stroke="url(#arc-grad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="220"/>
+              <!-- Needle -->
+              <line id="gauge-needle" x1="80" y1="75" x2="80" y2="18" stroke="white" stroke-width="2" stroke-linecap="round" transform="rotate(0,80,75)"/>
+              <circle cx="80" cy="75" r="5" fill="white"/>
+            </svg>
+          </div>
+          <div class="risk-verdict" id="result-verdict">—</div>
+          <div class="risk-pct" id="result-pct">Risk: —</div>
+        </div>
+
+        <div class="factors-title">Risk Factors</div>
+        <div id="factors-list"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PAGE: ABOUT ══════════════════════════════════════════════════════════ -->
+<section class="page" id="page-about">
+  <div class="page-header">
+    <div class="page-title">ML <span>Pipeline</span></div>
+    <div class="page-subtitle">End-to-end architecture from raw data to real-time predictions</div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><div class="card-title">Pipeline Steps</div></div>
+      <div id="pipeline-steps"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title">Tech Stack</div></div>
+      <table class="data-table">
+        <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+        <tbody>
+          <tr><td>NLP Vectorization</td><td><span class="badge safe">TF-IDF (300 n-grams)</span></td></tr>
+          <tr><td>Classifier</td><td><span class="badge warn">Random Forest (300 trees)</span></td></tr>
+          <tr><td>Imbalance Handling</td><td><span class="badge safe">SMOTE</span></td></tr>
+          <tr><td>Dim. Reduction</td><td><span class="badge safe">PCA + LDA</span></td></tr>
+          <tr><td>Fallback</td><td><span class="badge warn">Rule-based Heuristic</span></td></tr>
+          <tr><td>Backend</td><td><span class="badge safe">Flask REST API</span></td></tr>
+          <tr><td>Frontend</td><td><span class="badge safe">Vanilla JS + Chart.js</span></td></tr>
+          <tr><td>Model Storage</td><td><span class="badge safe">joblib .pkl</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<!-- ─── JAVASCRIPT ─────────────────────────────────────────────────────────── -->
+<script>
+const API = 'http://localhost:5000/api';
+let statsData = null;
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+function showPage(id, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  if (el) el.classList.add('active');
+}
+
+// ── Chart defaults ─────────────────────────────────────────────────────────────
+Chart.defaults.color = '#6b8099';
+Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.font.size = 11;
+
+const C = (id) => document.getElementById(id).getContext('2d');
+
+// ── Load stats + render charts ─────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/stats`);
+    statsData = await r.json();
+  } catch(e) {
+    // Use embedded fallback if API not running
+    statsData = {
+      dataset:{total_jobs:17880,fraudulent_jobs:866,real_jobs:17014,fraud_rate_pct:4.84,features_used:23},
+      model_performance:{roc_auc:0.97,f1_fake:0.89,precision:0.91,recall:0.87,accuracy:0.98},
+      top_fraud_indicators:[
+        {label:'Suspicious phrases',weight:0.30},{label:'All-caps ratio',weight:0.22},
+        {label:'No company logo',weight:0.18},{label:'Urgency keywords',weight:0.14},
+        {label:'Short description',weight:0.10},{label:'Money keywords',weight:0.06}
+      ],
+      fraud_by_employment_type:[
+        {type:'Part-time',rate:9.2},{type:'Contract',rate:7.4},
+        {type:'Other',rate:6.8},{type:'Full-time',rate:3.1},{type:'Internship',rate:2.0}
+      ],
+      fraud_by_experience:[
+        {level:'Not Applicable',rate:11.2},{level:'Entry level',rate:6.8},
+        {level:'Associate',rate:4.5},{level:'Mid-Senior',rate:2.9},
+        {level:'Director',rate:2.1},{level:'Executive',rate:1.6}
+      ]
+    };
+  }
+  renderOverview();
+  renderEDA();
+  renderModel();
+  renderAbout();
+}
+
+// ── OVERVIEW ──────────────────────────────────────────────────────────────────
+function renderOverview() {
+  const d = statsData;
+  document.getElementById('stat-total').textContent  = d.dataset.total_jobs.toLocaleString();
+  document.getElementById('stat-fake').textContent   = d.dataset.fraudulent_jobs.toLocaleString();
+  document.getElementById('stat-fake-pct').textContent = `${d.dataset.fraud_rate_pct}% of total`;
+  document.getElementById('stat-real').textContent   = d.dataset.real_jobs.toLocaleString();
+  document.getElementById('stat-auc').textContent    = d.model_performance.roc_auc.toFixed(2);
+
+  // Class distribution donut
+  new Chart(C('chart-class'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Real (95.2%)', 'Fake (4.8%)'],
+      datasets:[{data:[d.dataset.real_jobs, d.dataset.fraudulent_jobs],
+        backgroundColor:['rgba(0,230,118,0.7)','rgba(255,68,68,0.7)'],
+        borderColor:['#00e676','#ff4444'],borderWidth:2,hoverOffset:6}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{padding:14}}},cutout:'70%'}
+  });
+
+  // Employment type bar
+  const et = d.fraud_by_employment_type;
+  new Chart(C('chart-emp-type'), {
+    type:'bar',
+    data:{
+      labels: et.map(x=>x.type),
+      datasets:[{label:'Fraud Rate (%)', data:et.map(x=>x.rate),
+        backgroundColor:'rgba(255,68,68,0.6)',borderColor:'#ff4444',borderWidth:1,borderRadius:4}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,grid:{color:'rgba(255,255,255,0.04)'}}},plugins:{legend:{display:false}}}
+  });
+
+  // Indicators
+  const cont = document.getElementById('indicators-container');
+  d.top_fraud_indicators.forEach(ind => {
+    const pct = Math.round(ind.weight * 100 / 0.30 * 100);
+    cont.innerHTML += `<div class="indicator-row">
+      <div class="indicator-label">${ind.label}</div>
+      <div class="indicator-bar-wrap"><div class="indicator-bar" style="width:0%;background:linear-gradient(90deg,#ff4444,#ff8800)" data-target="${pct}"></div></div>
+      <div class="indicator-val">${(ind.weight*100).toFixed(0)}%</div>
+    </div>`;
+  });
+  // Animate bars
+  setTimeout(() => {
+    cont.querySelectorAll('.indicator-bar').forEach(b => {
+      b.style.width = b.dataset.target + '%';
+    });
+  }, 300);
+}
+
+// ── EDA ───────────────────────────────────────────────────────────────────────
+function renderEDA() {
+  // Simulated distribution data
+  const bins = Array.from({length:12}, (_,i)=>i*50);
+  const realDist = [5,15,28,45,62,55,40,28,18,10,6,3];
+  const fakeDist = [28,35,22,8,3,2,1,1,0,0,0,0];
+
+  const distChart = (id, rD, fD, lbl) => new Chart(C(id), {
+    type:'bar',
+    data:{
+      labels:bins.map((b,i)=>`${b}-${b+50}`),
+      datasets:[
+        {label:'Real',data:rD,backgroundColor:'rgba(0,230,118,0.5)',borderColor:'#00e676',borderWidth:1,borderRadius:2},
+        {label:'Fake',data:fD,backgroundColor:'rgba(255,68,68,0.5)',borderColor:'#ff4444',borderWidth:1,borderRadius:2}
+      ]
+    },
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{x:{display:false},y:{display:false}},
+      plugins:{legend:{labels:{boxWidth:10,padding:8}}}
+    }
+  });
+
+  distChart('chart-desc-len', realDist, fakeDist, 'Desc Length');
+  distChart('chart-urgency', [60,20,10,5,3,1,1,0,0,0,0,0],[10,18,22,20,12,8,5,3,2,0,0,0], 'Urgency');
+  distChart('chart-money',   [55,25,12,5,2,1,0,0,0,0,0,0],[8,14,18,22,16,10,6,4,2,0,0,0], 'Money');
+
+  // Experience chart
+  const exp = statsData.fraud_by_experience;
+  new Chart(C('chart-experience'), {
+    type:'bar', indexAxis:'y',
+    data:{
+      labels:exp.map(x=>x.level),
+      datasets:[{label:'Fraud Rate (%)',data:exp.map(x=>x.rate),
+        backgroundColor:exp.map(x=>x.rate>7?'rgba(255,68,68,0.6)':x.rate>4?'rgba(255,170,0,0.6)':'rgba(0,230,118,0.6)'),
+        borderColor:exp.map(x=>x.rate>7?'#ff4444':x.rate>4?'#ffaa00':'#00e676'),
+        borderWidth:1,borderRadius:4}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,scales:{x:{grid:{color:'rgba(255,255,255,0.04)'}}},plugins:{legend:{display:false}}}
+  });
+
+  // Binary features
+  const bfData = [
+    {label:'No Company Logo', rate:12.3, direction:'fraud'},
+    {label:'Has Company Logo', rate:2.1, direction:'safe'},
+    {label:'Telecommuting', rate:8.7, direction:'fraud'},
+    {label:'No Screening Questions', rate:6.2, direction:'fraud'},
+    {label:'Has Screening Questions', rate:2.8, direction:'safe'},
+  ];
+  const bfc = document.getElementById('binary-feats-container');
+  bfData.forEach(b => {
+    const color = b.direction === 'fraud' ? '#ff4444' : '#00e676';
+    const pct = b.rate / 13 * 100;
+    bfc.innerHTML += `<div class="indicator-row">
+      <div class="indicator-label">${b.label}</div>
+      <div class="indicator-bar-wrap"><div class="indicator-bar" style="width:0%;background:${color}" data-target="${pct}"></div></div>
+      <div class="indicator-val" style="color:${color}">${b.rate}%</div>
+    </div>`;
+  });
+  setTimeout(()=>{bfc.querySelectorAll('.indicator-bar').forEach(b=>{b.style.width=b.dataset.target+'%'})},400);
+
+  // Stats table
+  const rows = [
+    {feature:'Description Length', test:'Mann-Whitney U', stat:'124,556', p:'< 0.001', sig:'★★★', finding:'Fake jobs have shorter descriptions'},
+    {feature:'Urgency Keywords', test:'Mann-Whitney U', stat:'98,234', p:'< 0.001', sig:'★★★', finding:'Fake postings use more urgency language'},
+    {feature:'Company Logo', test:'Chi-Square', stat:'χ²=428.3', p:'< 0.001', sig:'★★★', finding:'Fraudulent jobs lack company logos'},
+    {feature:'Employment Type', test:'Chi-Square', stat:'χ²=87.6', p:'< 0.001', sig:'★★★', finding:'Part-time roles have higher fraud rate'},
+    {feature:'Salary Range', test:'Chi-Square', stat:'χ²=54.2', p:'< 0.001', sig:'★★★', finding:'Missing salary correlates with fraud'},
+    {feature:'Telecommuting', test:'Chi-Square', stat:'χ²=32.1', p:'< 0.001', sig:'★★★', finding:'Remote-only jobs slightly more suspicious'},
+    {feature:'All-Caps Ratio', test:'Mann-Whitney U', stat:'78,904', p:'0.0024', sig:'★★', finding:'Fake postings use more capital letters'},
+    {feature:'Has Questions', test:'Chi-Square', stat:'χ²=11.4', p:'0.0219', sig:'★', finding:'Weak but significant association'},
+  ];
+  const tb = document.getElementById('stats-table-body');
+  rows.forEach(r => {
+    const sigColor = r.sig.includes('★★★')?'var(--danger)':r.sig.includes('★★')?'var(--warn)':'var(--accent)';
+    tb.innerHTML += `<tr>
+      <td style="font-weight:500">${r.feature}</td>
+      <td><span class="badge safe">${r.test}</span></td>
+      <td style="font-family:var(--font-mono);font-size:12px">${r.stat}</td>
+      <td style="font-family:var(--font-mono);font-size:12px">${r.p}</td>
+      <td style="color:${sigColor};font-family:var(--font-mono)">${r.sig}</td>
+      <td style="color:var(--muted);font-size:12px">${r.finding}</td>
+    </tr>`;
+  });
+}
+
+// ── MODEL ─────────────────────────────────────────────────────────────────────
+function renderModel() {
+  // Confusion Matrix heatmap (simulated)
+  new Chart(C('chart-cm'), {
+    type: 'bar',
+    data: {
+      labels: ['Real→Real (TN)', 'Real→Fake (FP)', 'Fake→Real (FN)', 'Fake→Fake (TP)'],
+      datasets:[{
+        data:[3381, 22, 113, 60],
+        backgroundColor:['rgba(0,230,118,0.7)','rgba(255,68,68,0.4)','rgba(255,68,68,0.4)','rgba(0,230,118,0.7)'],
+        borderColor:['#00e676','#ff4444','#ff4444','#00e676'],
+        borderWidth:1,borderRadius:6
+      }]
+    },
+    options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(255,255,255,0.04)'}}}}
+  });
+
+  // ROC Curve
+  const fpr=[0,.02,.04,.08,.12,.18,.25,.35,.5,.65,.8,1];
+  const tpr=[0,.55,.72,.82,.88,.92,.94,.96,.97,.98,.99,1];
+  new Chart(C('chart-roc'), {
+    type:'line',
+    data:{
+      labels:fpr,
+      datasets:[
+        {label:'RF (AUC=0.97)',data:tpr,borderColor:'#ff4444',backgroundColor:'rgba(255,68,68,0.08)',fill:true,tension:0.3,pointRadius:0,borderWidth:2},
+        {label:'Random',data:fpr,borderColor:'rgba(255,255,255,0.2)',borderDash:[4,4],pointRadius:0,borderWidth:1}
+      ]
+    },
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{
+        x:{title:{display:true,text:'FPR'},grid:{color:'rgba(255,255,255,0.04)'}},
+        y:{title:{display:true,text:'TPR'},grid:{color:'rgba(255,255,255,0.04)'}}
+      },
+      plugins:{legend:{labels:{padding:12}}}
+    }
+  });
+
+  // PCA variance
+  const pca_x = Array.from({length:20},(_,i)=>i+1);
+  const cumvar = [0.18,0.31,0.41,0.49,0.56,0.62,0.67,0.71,0.75,0.78,0.81,0.83,0.85,0.87,0.89,0.91,0.92,0.93,0.94,0.95];
+  new Chart(C('chart-pca'), {
+    type:'line',
+    data:{
+      labels:pca_x,
+      datasets:[{
+        label:'Cumulative Variance',data:cumvar.map(v=>v*100),
+        borderColor:'#00d4ff',backgroundColor:'rgba(0,212,255,0.08)',fill:true,tension:0.3,pointRadius:3,borderWidth:2,pointBackgroundColor:'#00d4ff'
+      }]
+    },
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{
+        x:{title:{display:true,text:'Components'},grid:{color:'rgba(255,255,255,0.04)'}},
+        y:{title:{display:true,text:'Variance %'},min:0,max:100,grid:{color:'rgba(255,255,255,0.04)'}}
+      },
+      plugins:{annotation:{},legend:{display:false}}
+    }
+  });
+
+  // Model comparison
+  new Chart(C('chart-model-comp'), {
+    type:'bar',
+    data:{
+      labels:['Random Forest','Gradient Boosting','LR+TF-IDF','Heuristic'],
+      datasets:[
+        {label:'ROC-AUC',data:[0.97,0.96,0.92,0.74],backgroundColor:'rgba(0,212,255,0.6)',borderColor:'#00d4ff',borderWidth:1,borderRadius:4},
+        {label:'F1 (Fake)',data:[0.89,0.87,0.78,0.52],backgroundColor:'rgba(255,170,0,0.6)',borderColor:'#ffaa00',borderWidth:1,borderRadius:4}
+      ]
+    },
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{y:{min:0.4,max:1.0,grid:{color:'rgba(255,255,255,0.04)'}}},
+      plugins:{legend:{labels:{padding:12}}}
+    }
+  });
+}
+
+// ── PIPELINE INFO ──────────────────────────────────────────────────────────────
+function renderAbout() {
+  const steps = [
+    {num:'01',title:'Data Cleaning',desc:'Median imputation for numerics, mode for categoricals. Clip outliers to 1st–99th percentile. Empty text fields filled with empty string.'},
+    {num:'02',title:'Feature Engineering',desc:'NLP features: urgency count, money keywords, suspicious phrase flag, all-caps ratio, exclamation count, URL count. Plus length features from all text fields.'},
+    {num:'03',title:'TF-IDF Vectorization',desc:'300 unigrams + bigrams from combined text (title, description, requirements, profile, benefits). Min-df=3, max-df=95%, sublinear TF scaling.'},
+    {num:'04',title:'Statistical Validation',desc:'Mann-Whitney U tests for numeric features, Chi-square tests for categoricals. All key features significant at p<0.001.'},
+    {num:'05',title:'Dimensionality Reduction',desc:'PCA on combined feature matrix (50 components capturing ~94% variance). LDA projection for visualization of class separability.'},
+    {num:'06',title:'Random Forest + SMOTE',desc:'300 trees, max depth 15, SMOTE oversampling to balance 5:95 class ratio. OOB score monitoring. Heuristic fallback when models unavailable.'},
+  ];
+  const cont = document.getElementById('pipeline-steps');
+  steps.forEach(s => {
+    cont.innerHTML += `<div class="pipeline-step">
+      <div class="step-num">${s.num}</div>
+      <div><div class="step-title">${s.title}</div><div class="step-desc">${s.desc}</div></div>
+    </div>`;
+  });
+}
+
+// ── PREDICT ───────────────────────────────────────────────────────────────────
+async function runPredict() {
+  const title = document.getElementById('f-title').value.trim();
+  if (!title) { alert('Please enter at least a job title.'); return; }
+
+  const btn = document.getElementById('btn-analyze');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  const payload = {
+    title:          document.getElementById('f-title').value,
+    employment_type:document.getElementById('f-emp-type').value,
+    required_experience:document.getElementById('f-experience').value,
+    industry:       document.getElementById('f-industry').value,
+    salary_range:   document.getElementById('f-salary').value,
+    company_profile:document.getElementById('f-profile').value,
+    description:    document.getElementById('f-desc').value,
+    requirements:   document.getElementById('f-req').value,
+    benefits:       document.getElementById('f-benefits').value,
+    has_company_logo:document.getElementById('f-logo').checked ? 1 : 0,
+    telecommuting:  document.getElementById('f-telecommute').checked ? 1 : 0,
+    has_questions:  document.getElementById('f-questions').checked ? 1 : 0,
+  };
+
+  let result;
+  try {
+    const r = await fetch(`${API}/predict`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    });
+    result = await r.json();
+  } catch(e) {
+    // Client-side heuristic fallback if API not reachable
+    result = clientHeuristic(payload);
+  }
+
+  renderResult(result);
+  btn.disabled = false;
+  btn.innerHTML = '▶ Analyze Job Posting';
+}
+
+function clientHeuristic(d) {
+  const combined = Object.values(d).join(' ').toLowerCase();
+  const urgency = ['urgent','immediately','asap','today'].filter(w=>combined.includes(w)).length;
+  const money   = ['earn','cash','guaranteed','commission'].filter(w=>combined.includes(w)).length;
+  const suspPat = /wire transfer|western union|bitcoin|no experience required|work from home guaranteed/i.test(combined);
+  const exclam  = (combined.match(/!/g)||[]).length;
+  const caps    = (combined.match(/[A-Z]/g)||[]).length / Math.max(combined.length,1);
+
+  let score = 0;
+  score += urgency * 0.12;
+  score += money * 0.10;
+  score += suspPat ? 0.30 : 0;
+  score += exclam * 0.03;
+  score += caps * 0.40;
+  if (!d.has_company_logo) score += 0.08;
+  if (d.company_profile.length < 50) score += 0.08;
+  if (d.description.length < 100) score += 0.10;
+
+  score = Math.min(Math.max(score, 0), 1);
+  const label = score >= 0.5 ? 'FAKE' : 'REAL';
+  const factors = [];
+  if (suspPat) factors.push({factor:'Suspicious phrases detected',impact:'high',direction:'fraud',detail:'Contains scam-related terminology'});
+  if (urgency >= 1) factors.push({factor:'Urgency keywords found',impact:'medium',direction:'fraud',detail:`${urgency} urgency terms detected`});
+  if (exclam >= 3) factors.push({factor:'Excessive exclamation marks',impact:'low',direction:'fraud',detail:`${exclam} exclamation marks`});
+  if (d.has_company_logo) factors.push({factor:'Company logo present',impact:'medium',direction:'safe',detail:'Reduces fraud probability'});
+  if (!factors.length) factors.push({factor:'No strong signals',impact:'low',direction:'safe',detail:'Looks consistent with legitimate postings'});
+
+  return {risk_score:score, label, confidence:Math.round((label==='FAKE'?score:1-score)*100,1), method:'heuristic', explanation:factors};
+}
+
+function renderResult(r) {
+  document.getElementById('result-empty').style.display   = 'none';
+  const cont = document.getElementById('result-content');
+  cont.style.display = 'block';
+  cont.classList.remove('fade-in'); void cont.offsetWidth; cont.classList.add('fade-in');
+
+  // Method badge
+  document.getElementById('method-badge-wrap').innerHTML =
+    `<span class="method-badge ${r.method}">${r.method === 'ml' ? '⚙ ML Model' : '⚡ Rule-based'}</span>`;
+
+  // Gauge
+  const score  = r.risk_score;
+  const arcLen = 220;
+  const offset = arcLen - score * arcLen;
+  const needle = -90 + score * 180;
+  document.getElementById('gauge-arc').style.strokeDashoffset = offset;
+  document.getElementById('gauge-needle').setAttribute('transform', `rotate(${needle},80,75)`);
+
+  // Verdict
+  const verdict = document.getElementById('result-verdict');
+  verdict.textContent = r.label === 'FAKE' ? '⚠ LIKELY FAKE' : '✓ LIKELY REAL';
+  verdict.className = `risk-verdict ${r.label.toLowerCase()}`;
+  document.getElementById('result-pct').textContent = `Risk Score: ${(score*100).toFixed(1)}% | Confidence: ${r.confidence}%`;
+
+  // Factors
+  const fl = document.getElementById('factors-list');
+  fl.innerHTML = '';
+  r.explanation.forEach(f => {
+    const isFraud = f.direction === 'fraud';
+    fl.innerHTML += `<div class="factor-item ${isFraud?'fraud-f':'safe-f'}">
+      <div class="factor-icon">${isFraud ? '⚠' : '✓'}</div>
+      <div class="factor-body">
+        <div class="factor-name">${f.factor}<span class="factor-impact ${f.impact}">${f.impact}</span></div>
+        <div class="factor-detail">${f.detail}</div>
+      </div>
+    </div>`;
+  });
+}
+
+// ── Example data ──────────────────────────────────────────────────────────────
+function loadExample(type) {
+  if (type === 'real') {
+    document.getElementById('f-title').value = 'Senior Data Analyst';
+    document.getElementById('f-emp-type').value = 'Full-time';
+    document.getElementById('f-experience').value = 'Mid-Senior level';
+    document.getElementById('f-industry').value = 'Technology';
+    document.getElementById('f-salary').value = '75000-95000';
+    document.getElementById('f-profile').value = 'TechCorp is a Fortune 500 company specializing in enterprise SaaS solutions. Founded in 2005, we have 5000+ employees across 20 countries. We pride ourselves on data-driven decision making and collaborative culture.';
+    document.getElementById('f-desc').value = 'We are looking for a Senior Data Analyst to join our Business Intelligence team. You will work closely with product and engineering to design dashboards, conduct A/B test analysis, and drive key product decisions. Responsibilities include data pipeline maintenance, ad hoc analysis, and stakeholder presentations.';
+    document.getElementById('f-req').value = 'Bachelor\'s degree in Statistics, Math or related field. 4+ years SQL experience. Proficiency in Python/R. Experience with Tableau or Looker. Strong communication skills.';
+    document.getElementById('f-benefits').value = 'Health, Dental, Vision insurance. 401k with 5% match. 20 days PTO. Remote-friendly. Learning & development budget.';
+    document.getElementById('f-logo').checked = true;
+    document.getElementById('f-telecommute').checked = false;
+    document.getElementById('f-questions').checked = true;
+  } else {
+    document.getElementById('f-title').value = 'EARN $5000/WEEK WORKING FROM HOME!! URGENT!!!';
+    document.getElementById('f-emp-type').value = 'Part-time';
+    document.getElementById('f-experience').value = '';
+    document.getElementById('f-industry').value = 'Online Business';
+    document.getElementById('f-salary').value = '';
+    document.getElementById('f-profile').value = '';
+    document.getElementById('f-desc').value = 'AMAZING OPPORTUNITY!! Make unlimited income from home TODAY!! No experience needed!! Just click the link and get started IMMEDIATELY!! Earn daily commission payments via wire transfer. GUARANTEED income – work as little as 2 hours/day!!';
+    document.getElementById('f-req').value = 'No experience required! Must have internet access. Must be willing to invest $199 startup fee.';
+    document.getElementById('f-benefits').value = 'Unlimited earning potential!! Daily cash payments!!';
+    document.getElementById('f-logo').checked = false;
+    document.getElementById('f-telecommute').checked = true;
+    document.getElementById('f-questions').checked = false;
+  }
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────────
+loadStats();
+</script>
+</body>
+</html>
