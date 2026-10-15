@@ -1,194 +1,136 @@
-# Fake Job Posting Detection
+# fakejobhellna
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
-![Flask](https://img.shields.io/badge/Flask-3.0%2B-black)
-![API](https://img.shields.io/badge/API-REST%2FJSON-green)
-![Inference](https://img.shields.io/badge/inference-heuristic%20fallback-orange)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+a small flask api that reads a job posting and guesses if it is fake.
+it comes with a one page dashboard in `templates/index.html`.
 
-## Overview
+## what it is
 
-A Flask REST API plus a single-page dashboard that scores job postings for
-fraud risk. Each request returns a 0–1 risk score, a `FAKE`/`REAL` label, a
-confidence percentage, the inference `method`, the engineered features, and a
-human-readable list of risk factors.
+you post some json about a job and get back a score from 0 to 1, a
+`FAKE` or `REAL` label, a confidence, the `method` used, a few plain
+english factors, and the features that were extracted.
 
-Inference has two paths: a TF-IDF + `RandomForestClassifier` pipeline when all
-model artifacts are present, and a transparent rule-based scorer otherwise.
-The current repository does **not** ship `feature_scaler.pkl`, so predictions
-here use the heuristic path and report `method: "heuristic"`.
+there are two ways to get a score. the ml path uses a scikit-learn
+random forest with tfidf on the text. the other path is a hand written
+heuristic. this checkout takes the heuristic path because the scaler
+is missing. more on that below.
 
-## API endpoints
+the flask api is packaged in `fraud_detector/`. `app.py` is a thin
+entrypoint that just calls `create_app()`. model files used to live
+elsewhere and now sit in `models/`.
 
-| Method | Endpoint | Description | Response |
-| --- | --- | --- | --- |
-| `GET` | `/` | Serves the dashboard (`templates/index.html`). | HTML |
-| `GET` | `/api/health` | Liveness plus random-forest load status. | `{ status, ml_model, mode }` |
-| `POST` | `/api/predict` | Scores one job posting from a JSON body. | `{ risk_score, label, confidence, method, explanation, features }` |
-| `GET` | `/api/stats` | Pre-baked dashboard statistics (illustrative). | Dataset, performance, and breakdown objects |
+## why i made it
 
-`mode` on `/api/health` reflects only whether `random_forest.pkl` loaded. The
-authoritative inference method is `method` on `/api/predict`.
+i wanted a demo i could read in one sitting. a POST, a score, and a
+short reason for that score. no queue, no database, no login.
 
-## Architecture
+i also wanted the api to be honest about how it answered. a lot of
+demos look like they are running a model when they are really running
+rules. so every prediction says `ml` or `heuristic` in `method`.
 
-```mermaid
-flowchart LR
-    U[User / dashboard] -->|GET /| S[Static HTML\ntemplates/index.html]
-    U -->|JSON over HTTPS| F[Flask app factory\nfraud_detector.api]
-    F --> P[fraud_detector.model.predict]
-    P --> FT[fraud_detector.features]
-    P --> AR[(models/\nRF + TF-IDF + scaler\n+ feature_config.json)]
-    P -.->|missing scaler or ML error| FT
-    P --> J[JSON response\nscore + explanation]
-```
+the dashboard was the fun part. it makes the numbers feel less like a
+terminal exercise.
 
-See [`docs/architecture.md`](docs/architecture.md) for request flow details.
+## run it
 
-## Setup
-
-Requires Python 3.9+ (3.10+ recommended).
+from the repo root
 
 ```sh
-git clone <your-repository-url>
-cd fakejobposting
 pip install -r requirements.txt
+python app.py
 ```
 
-Dependencies include Flask, Flask-CORS, NumPy, pandas, scikit-learn, joblib,
-and the notebook/plotting stack pinned in `requirements.txt`.
+that serves on port 5000 at `http://localhost:5000`. requirements
+include flask, flask-cors, numpy, pandas, scikit-learn, joblib, and a
+few notebook and plotting packages.
 
-## Run
-
-```sh
-python app.py                       # http://localhost:5000
-# or, for production-like serving:
-gunicorn app:app
-```
-
-CORS defaults to `https://fakejobposting-two.vercel.app` plus localhost.
-Override it with a comma-separated list:
-
-```sh
-ALLOWED_ORIGINS="https://dashboard.example.com,http://localhost:3000" python app.py
-```
-
-## Test
+tests use the standard library runner
 
 ```sh
 python -m unittest discover -s tests
 ```
 
-On systems where `python` maps to Python 2, use `python3 -m unittest discover -s tests`.
+if your `python` is python 2, use
+`python3 -m unittest discover -s tests`. the tests cover health, two
+predictions, the stats shape, and the feature helpers.
 
-## Example request
+cors defaults to the vercel app `https://fakejobposting-two.vercel.app`
+plus `http://localhost:5000` and `http://127.0.0.1:5000`. override
+that with a comma separated `ALLOWED_ORIGINS`
+
+```sh
+ALLOWED_ORIGINS="https://dashboard.example.com,http://localhost:3000" python app.py
+```
+
+a short curl example
 
 ```sh
 curl -X POST http://localhost:5000/api/predict \
   -H 'Content-Type: application/json' \
-  -d '{
-    "title": "Software Engineer",
-    "company_profile": "Established software company with a detailed profile and a long history.",
-    "description": "Join our product team to design and maintain reliable web services.",
-    "requirements": "Bachelor degree in computer science and strong Python skills.",
-    "benefits": "Competitive compensation.",
-    "salary_range": "90000-120000",
-    "telecommuting": 1,
-    "has_company_logo": 1,
-    "has_questions": 1
-  }'
+  -d '{"title": "Software Engineer", "description": "We build web services.", "has_company_logo": 1}'
 ```
 
-Example response (heuristic mode, abbreviated):
+## the endpoints
 
-```json
-{
-  "risk_score": 0.0,
-  "label": "REAL",
-  "confidence": 100.0,
-  "method": "heuristic",
-  "explanation": [
-    {"factor": "Company logo present", "impact": "medium", "direction": "safe", "detail": "..."}
-  ],
-  "features": {"desc_len": 74, "has_salary": 1, "suspicious_flag": 0}
-}
-```
+- `/` serves the dashboard from `templates/index.html`
+- `/api/health` says the service is up and whether the forest loaded
+- `/api/predict` takes a json posting and returns the score payload
+- `/api/stats` returns pre-baked numbers for the dashboard charts
 
-## Feature engineering
+for layout, request flow, and deployment notes see
+[docs/architecture.md](docs/architecture.md).
 
-`fraud_detector.features.extract_features()` combines `title`,
-`company_profile`, `description`, `requirements`, and `benefits`, then derives
-14 numeric/binary signals:
+one thing to know. the dashboard in `templates/index.html` points at
+a hosted api url. running `python app.py` locally does not rewire the
+page by itself.
 
-- **Text length** — `desc_len`, `req_len`, `profile_len`; very short postings or
-  profiles are suspicious, while detailed ones are trust signals.
-- **Language** — counts of urgency words (`urgent`, `ASAP`, …), money words,
-  exclamation marks, ALL-CAPS characters, numbers, and URLs.
-- **Phrase flag** — `suspicious_flag` matches patterns such as *wire transfer*,
-  *bitcoin*, *no experience required*, and *guaranteed income*.
-- **Metadata** — `has_salary`, `telecommuting`, `has_company_logo`,
-  `has_questions`.
+## how it decides
 
-`heuristic_score()` turns these into a clipped 0–1 score (e.g. `+0.30` for a
-suspicious phrase, `+0.12` per urgency word, `-0.15` for a company logo).
-`explain_prediction()` maps the same features into plain-English risk and
-trust factors shown in the dashboard.
+`fraud_detector/features.py` concatenates `title`, `company_profile`,
+`description`, `requirements`, and `benefits`. it then derives 14
+numeric or binary signals. things like text lengths, salary present,
+urgency words, money words, exclamation marks, all caps ratio, urls,
+and a flag for phrases such as wire transfer or guaranteed income.
 
-The ML path concatenates TF-IDF text features with the scaled engineered
-features listed in `models/feature_config.json` and calls the random forest.
-Dimension guards pad or truncate arrays to the widths expected by the scaler
-and classifier so a mismatch degrades to heuristics rather than crashing.
+`fraud_detector/model.py` loads artifacts lazily from `models/`. if
+`random_forest.pkl`, `tfidf_vectorizer.pkl`, and `feature_scaler.pkl`
+are all readable, it scales the engineered columns listed in
+`models/feature_config.json`, joins them with tfidf text features, and
+asks the forest for `predict_proba()`. dimension guards pad or trim
+arrays so a width mismatch does not crash the request.
 
-## Honest limitations
+if any of that fails, `heuristic_score()` takes over. it adds weight
+for suspicious phrases, urgency, short profiles, and shouting. it
+subtracts for a company logo, a salary range, and a detailed profile.
+`explain_prediction()` turns the same signals into the factors you see
+in the dashboard. label is `FAKE` at 0.5 and above, otherwise `REAL`.
 
-- **`feature_scaler.pkl` is not included.** Without it the ML branch is
-  skipped, `method` is `heuristic`, and no scaler has been fabricated or
-  approximated. See [`models/README.md`](models/README.md).
-- **`/api/stats` is illustrative.** Its figures are pre-baked dashboard
-  samples, not live counts, live model metrics, or a runtime evaluation. Do
-  not cite them as measured results for this deployment.
-- `/api/health` checks the random forest only; it can say `mode: ml` while
-  predictions still use heuristics.
+older notes and `/api/stats` talk about 23 engineered features. the
+stats payload reports `features_used: 23`. the code here extracts 14
+engineered features and adds tfidf text features on the ml path. i
+kept the 23 because that is what the endpoint sends, not because i
+can verify that count in this checkout.
 
-## Project structure
+the exploratory notebook is in `notebooks/analysis.ipynb`.
 
-```text
-fakejobposting/
-├── app.py                     # thin Flask/Vercel entrypoint
-├── fraud_detector/
-│   ├── __init__.py            # exports create_app
-│   ├── api.py                 # routes, CORS, app factory
-│   ├── model.py               # lazy loading, ML + fallback, predict()
-│   └── features.py            # extraction, heuristics, explanations
-├── templates/index.html       # dashboard UI
-├── static/.gitkeep
-├── models/
-│   ├── README.md              # artifact contract and fallback notes
-│   ├── feature_config.json
-│   ├── random_forest.pkl
-│   └── tfidf_vectorizer.pkl   # feature_scaler.pkl intentionally absent
-├── notebooks/analysis.ipynb
-├── tests/
-│   ├── __init__.py
-│   └── test_api.py
-├── docs/architecture.md
-├── requirements.txt
-├── vercel.json
-├── LICENSE
-└── README.md
-```
+## honest bits
 
-## Roadmap
+`feature_scaler.pkl` is not in this repo. that means the ml branch is
+skipped and predictions report `method: "heuristic"`. i did not make
+up a scaler or approximate one. `models/README.md` has the file
+contract if you want to add it.
 
-- [ ] Supply a scaler fitted on the exact training feature order, or retrain
-      and export a complete, versioned artifact bundle.
-- [ ] Add real, reproducible evaluation metrics to replace the illustrative
-      `/api/stats` values.
-- [ ] Track inference method and drift in a lightweight logging/metrics layer.
-- [ ] Add CI running `python -m unittest discover -s tests`.
-- [ ] Add batch scoring and a small validation CLI for new postings.
-- [ ] Document model versioning and artifact checksums.
+`/api/health` only checks the random forest. it can say `mode: ml`
+while `/api/predict` still says `method: heuristic`. trust `method`
+on the prediction.
 
-## License
+`/api/stats` is illustrative. the figures are pre-baked, not live
+counts or a runtime evaluation. it says 17880 total jobs, 866 fake,
+a 4.84% fraud rate, `roc_auc` 0.97, and `f1_fake` 0.89. fine for
+dashboard charts. do not quote them as measured results here.
 
-MIT © 2026 Sakshamcozykun. See [LICENSE](LICENSE).
+the heuristic is a rule list, not a trained model. it will be wrong
+on posts that happen to use the wrong words.
+
+## license
+
+MIT. copyright 2026 Sakshamcozykun. see [LICENSE](LICENSE).

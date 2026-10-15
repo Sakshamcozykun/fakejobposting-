@@ -1,49 +1,42 @@
-# Model artifacts
+# model artifacts
 
-This directory holds the serialized artifacts used by `fraud_detector.model`.
-Artifacts are loaded **lazily** on the first prediction request; a missing or
-unreadable artifact never prevents the API from starting.
+this folder holds the files `fraud_detector.model` loads on the first
+prediction. loading is lazy, so a broken or missing file does not stop
+the flask api from starting.
 
-| File | Status in this repo | Purpose |
-| --- | --- | --- |
-| `random_forest.pkl` | Included | Trained `RandomForestClassifier`; supplies `predict_proba()` risk scores. |
-| `tfidf_vectorizer.pkl` | Included | Fitted TF-IDF vectorizer for the combined text fields. |
-| `feature_scaler.pkl` | **Not included** | Scaler for the engineered numeric features (`StandardScaler`-style, with `n_features_in_`). |
-| `feature_config.json` | Included | Text columns, ordered engineered feature columns (`eng_cols`), and configured TF-IDF width. |
+## what belongs here
 
-## Actual inference behaviour
+- `random_forest.pkl` the trained classifier, used for `predict_proba()`
+- `tfidf_vectorizer.pkl` the fitted vectorizer for the combined text fields
+- `feature_scaler.pkl` the scaler for the engineered numeric features
+- `feature_config.json` the text columns, `eng_cols` order, and tfidf width
 
-The ML path in `fraud_detector.model.predict()` requires **all three** artifacts:
-the random forest, the TF-IDF vectorizer, and the feature scaler. Because
-`feature_scaler.pkl` is absent here, the ML branch is skipped and predictions
-are produced by the transparent rule-based scorer in
-`fraud_detector.features.heuristic_score()`.
+the first two and the json config are present here. the scaler is
+not. i did not invent one.
 
-The API reports this honestly in every prediction response:
+## what happens now
+
+the ml path needs all three pickle files. without `feature_scaler.pkl`
+it bails out and `fraud_detector.features.heuristic_score()` scores the
+posting instead. you can see it in every response
 
 ```json
-{ "method": "heuristic", "risk_score": 0.82, "label": "FAKE", ... }
+{"method": "heuristic", "label": "FAKE", "risk_score": 0.82}
 ```
 
-A scaler has **not** been synthesized or approximated. Do not treat the current
-`method: ml` code path as active in this checkout. Note also that `/api/health`
-checks only for `random_forest.pkl`: it can report `"ml_model": true` and
-`"mode": "ml"` even when the scaler is missing and predictions fall back to
-heuristics. Inspect `method` on `/api/predict` for the authoritative answer.
+`/api/health` only checks for the forest. it can say `mode: ml` even
+when predictions fall back. look at `method` on `/api/predict` for the
+real answer.
 
-## Adding the missing scaler
+## if you add the scaler
 
-1. Fit a scaler on the engineered features from the **training data** used for
-   the forest, in the exact `eng_cols` order from `feature_config.json`.
-2. Serialize it with `joblib.dump(scaler, 'models/feature_scaler.pkl')`.
-3. Call `fraud_detector.model.reset_model_cache()` if the process is already
-   running, then restart the app.
+fit it on the training features in the exact `eng_cols` order from
+`feature_config.json`, then save it as `models/feature_scaler.pkl` with
+`joblib.dump`. call `reset_model_cache()` in a running process, or just
+restart the app. the ml code scales the engineered columns, stacks them
+with the tfidf vector, and pads or trims to the widths the artifacts
+expect. those guards keep the service up, they do not replace artifacts
+trained in the same feature order.
 
-The classifier input is `hstack([tfidf_vectorizer.transform(text),
-scaler.transform(engineered_features)])`. The original dimension guards pad
-with zeros or truncate to `scaler.n_features_in_` and `rf.n_features_in_`;
-they keep the service alive when dimensions drift, but they are **not** a
-substitute for artifacts trained with a consistent feature order and width.
-
-The exploratory analysis that produced these artifacts is in
+the analysis that led to these features is in
 `notebooks/analysis.ipynb`.
